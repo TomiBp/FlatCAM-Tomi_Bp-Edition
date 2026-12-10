@@ -6,14 +6,14 @@ on:
 
 jobs:
   compile:
-    # Ubuntu 24.04 still supports the project's Python 3.8 syntax target.
-    # Avoid ubuntu-latest moving to images that no longer provide Python 3.8.
+    # Python 3.8 is available on Ubuntu 24.04, but not on newer runner images.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.8.10"
+          # Use the latest available 3.8 patch release (currently 3.8.18).
+          python-version: "3.8"
       - name: Compile Python sources
         run: python -m compileall -q .
