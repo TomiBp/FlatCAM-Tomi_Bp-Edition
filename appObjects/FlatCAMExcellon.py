@@ -200,8 +200,17 @@ class ExcellonObject(FlatCAMObj, Excellon):
         # The Excellon parser's scale() changes drill/slot coordinates only;
         # tool diameters remain untouched.
         self._eagle_scale_applied = False
+
+        # A saved project already contains the processed Excellon geometry.
+        # Do not apply the EAGLE 0.1 correction a second time on restoration.
+        is_project_restore = bool(getattr(self, '_is_project_restore', False))
+        if is_project_restore:
+            self.ui.eagle_scale_cb.set_value(False)
+
         self.ui.eagle_scale_cb.stateChanged.connect(self.on_eagle_scale_checkbox)
-        if self.ui.eagle_scale_cb.get_value():
+
+        # Keep automatic EAGLE correction for fresh Excellon imports only.
+        if not is_project_restore and self.ui.eagle_scale_cb.get_value():
             self._apply_eagle_scale(0.1, redraw=False)
 
     def _refresh_eagle_scale_bounds(self):

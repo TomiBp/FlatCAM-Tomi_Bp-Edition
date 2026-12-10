@@ -427,6 +427,11 @@ class MainGUI(QtWidgets.QMainWindow):
         self.menueditorigin = self.menuedit.addAction(
             QtGui.QIcon(self.app.resource_location + '/origin16.png'),
             '%s\t%s' % (_('Set Origin'), _('O')))
+        self.menueditorigin_coordinates = self.menuedit.addAction(
+            QtGui.QIcon(self.app.resource_location + '/origin16.png'),
+            _('Set Origin by Coordinates...'))
+        self.menueditorigin_coordinates.setToolTip(
+            _('Set the origin by entering X and Y coordinates. Previous coordinates are remembered.'))
         self.menuedit_move2origin = self.menuedit.addAction(
             QtGui.QIcon(self.app.resource_location + '/origin2_16.png'),
             '%s\t%s' % (_('Move to Origin'), _('Shift+O')))

@@ -467,6 +467,7 @@ class FlatCAMDefaults:
 
         # NCC Tool
         "tools_ncc_tools": "1.0, 0.5",
+        "tools_set_origin_history": [],
         "tools_ncc_order": 'rev',
         "tools_ncc_operation": 'clear',
         "tools_ncc_overlap": 40,

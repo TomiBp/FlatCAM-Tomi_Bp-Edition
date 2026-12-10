@@ -1432,6 +1432,7 @@ class App(QtCore.QObject):
         self.ui.menueditconvert_any2excellon.triggered.connect(self.convert_any2excellon)
 
         self.ui.menueditorigin.triggered.connect(self.on_set_origin)
+        self.ui.menueditorigin_coordinates.triggered.connect(self.on_set_origin_coordinates)
         self.ui.menuedit_move2origin.triggered.connect(self.on_move2origin)
 
         self.ui.menueditjump.triggered.connect(self.on_jump_to)
@@ -1841,7 +1842,7 @@ class App(QtCore.QObject):
                             if silent is False:
                                 self.inform.emit(_("Open Excellon file failed."))
                         else:
-                            self.on_fileopenexcellon(name=file_name, signal=None)
+                            self.f_handlers.on_fileopenexcellon(signal=None, name=file_name)
                             return
 
                 gco_list = self.ui.util_defaults_form.fa_gcode_group.gco_list_text.get_value().split(',')
@@ -1854,7 +1855,7 @@ class App(QtCore.QObject):
                             if silent is False:
                                 self.inform.emit(_("Open GCode file failed."))
                         else:
-                            self.on_fileopengcode(name=file_name, signal=None)
+                            self.f_handlers.on_fileopengcode(signal=None, name=file_name)
                             return
 
                 grb_list = self.ui.util_defaults_form.fa_gerber_group.grb_list_text.get_value().split(',')
@@ -1867,7 +1868,7 @@ class App(QtCore.QObject):
                             if silent is False:
                                 self.inform.emit(_("Open Gerber file failed."))
                         else:
-                            self.on_fileopengerber(name=file_name, signal=None)
+                            self.f_handlers.on_fileopengerber(signal=None, name=file_name)
                             return
 
         # if it reached here without already returning then the app was registered with a file that it does not
@@ -3535,7 +3536,7 @@ class App(QtCore.QObject):
                     self.trayIcon.hide()
                 except Exception:
                     pass
-                self.on_file_saveprojectas(use_thread=True, quit_action=True)
+                self.f_handlers.on_file_saveprojectas(use_thread=True, quit_action=True)
             elif response == bt_no:
                 try:
                     self.trayIcon.hide()
@@ -4795,6 +4796,88 @@ class App(QtCore.QObject):
         self.setup_default_properties_tab()
 
         self.inform.emit('%s: %s' % (_("Object deleted"), name))
+
+    def on_set_origin_coordinates(self):
+        # Manual coordinate entry; reuses the existing Set Origin translation logic.
+        history_key = "tools_set_origin_history"
+        try:
+            history = self.defaults[history_key]
+        except (KeyError, TypeError):
+            history = []
+
+        clean_history = []
+        for pair in history if isinstance(history, (list, tuple)) else []:
+            try:
+                if len(pair) == 2:
+                    clean_history.append([float(pair[0]), float(pair[1])])
+            except (TypeError, ValueError):
+                continue
+
+        dialog = QtWidgets.QDialog(self.ui)
+        dialog.setWindowTitle(_("Set Origin by Coordinates"))
+        dialog.setModal(True)
+        layout = QtWidgets.QVBoxLayout(dialog)
+        layout.addWidget(QtWidgets.QLabel(
+            _("Enter the point that should become the new origin (0, 0).")
+        ))
+
+        grid = QtWidgets.QGridLayout()
+        grid.addWidget(QtWidgets.QLabel(_("X coordinate:")), 0, 0)
+        x_entry = QtWidgets.QLineEdit()
+        x_entry.setPlaceholderText("-2.7914")
+        x_entry.setText(str(clean_history[0][0]) if clean_history else "-2.7914")
+        grid.addWidget(x_entry, 0, 1)
+
+        grid.addWidget(QtWidgets.QLabel(_("Y coordinate:")), 1, 0)
+        y_entry = QtWidgets.QLineEdit()
+        y_entry.setPlaceholderText("-4.6040")
+        y_entry.setText(str(clean_history[0][1]) if clean_history else "-4.6040")
+        grid.addWidget(y_entry, 1, 1)
+        layout.addLayout(grid)
+
+        layout.addWidget(QtWidgets.QLabel(_("Previous coordinates:")))
+        history_combo = QtWidgets.QComboBox()
+        history_combo.addItem(_("Select a previous coordinate pair..."), None)
+        for pair in clean_history:
+            history_combo.addItem("X: {0:.4f}    Y: {1:.4f}".format(pair[0], pair[1]), pair)
+        layout.addWidget(history_combo)
+
+        def load_history_entry(index):
+            pair = history_combo.itemData(index)
+            if pair is not None:
+                x_entry.setText(str(pair[0]))
+                y_entry.setText(str(pair[1]))
+
+        history_combo.currentIndexChanged.connect(load_history_entry)
+
+        buttons = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel
+        )
+        buttons.button(QtWidgets.QDialogButtonBox.Ok).setText(_("Apply"))
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.setMinimumWidth(360)
+
+        if dialog.exec_() != QtWidgets.QDialog.Accepted:
+            return
+
+        try:
+            x_value = float(x_entry.text().strip().replace(",", "."))
+            y_value = float(y_entry.text().strip().replace(",", "."))
+        except (TypeError, ValueError):
+            self.inform.emit('[ERROR_NOTCL] %s' % _("Invalid coordinates. Please enter numeric X and Y values."))
+            return
+
+        new_pair = [x_value, y_value]
+        updated_history = [new_pair]
+        for pair in clean_history:
+            if pair != new_pair and len(updated_history) < 20:
+                updated_history.append(pair)
+
+        self.defaults[history_key] = updated_history
+        self.preferencesUiManager.save_defaults(silent=True)
+        self.on_set_zero_click(event=None, location=(-x_value, -y_value), use_thread=True)
 
     def on_set_origin(self):
         """
@@ -10301,11 +10384,25 @@ class MenuFileHandlers(QtCore.QObject):
                 return "fail"
 
             job_obj.gcode = gcode
+            job_obj._gcode_imported = True
+            job_obj.options['_gcode_imported'] = True
+            header_dia = job_obj._find_gcode_tool_diameter(gcode)
 
             gcode_ret = job_obj.gcode_parse(force_parsing=force_parsing)
             if gcode_ret == "fail":
                 self.inform.emit('[ERROR_NOTCL] %s' % _("This is not GCODE"))
                 return "fail"
+
+            if header_dia is not None:
+                job_obj._gcode_header_tooldia = header_dia
+                job_obj.tooldia = header_dia
+                job_obj.options["tooldia"] = header_dia
+                try:
+                    job_obj.ui.tooldia_entry.set_value(header_dia)
+                except (AttributeError, TypeError):
+                    pass
+            else:
+                job_obj._gcode_header_tooldia = None
 
             job_obj.create_geometry()
 
@@ -10597,6 +10694,9 @@ class MenuFileHandlers(QtCore.QObject):
         for obj in d['objs']:
             def obj_init(obj_inst, app_inst):
                 try:
+                    # Project objects already contain their saved coordinates.
+                    # Do not treat them as fresh EAGLE Excellon imports.
+                    obj_inst._is_project_restore = True
                     obj_inst.from_dict(obj)
                 except Exception as erro:
                     app_inst.log('MenuFileHandlers.open_project() --> ' + str(erro))
