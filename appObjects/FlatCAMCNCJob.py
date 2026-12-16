@@ -13,7 +13,7 @@
 from copy import deepcopy
 from io import StringIO
 from datetime import datetime
-from appCommon.build_info import BUILD_VERSION, BUILD_DATE, BUILD_EDITION, GITHUB_URL
+from appCommon.build_info import build_identity_header as _tomi_bp_identity_header
 
 from appEditors.AppTextEditor import AppTextEditor
 from appObjects.FlatCAMObj import *
@@ -49,16 +49,6 @@ fcTranslate.apply_language('strings')
 if '_' not in builtins.__dict__:
     _ = gettext.gettext
 
-
-def _tomi_bp_identity_header(style='paren', comment_start='(', comment_stop=')'):
-    """Return the edition/build identity lines for generated machine code."""
-    identity = 'FlatCAM %s - %s - %s.' % (BUILD_VERSION, BUILD_EDITION, BUILD_DATE)
-    github = 'GitHub: %s' % GITHUB_URL
-    if style == 'semicolon':
-        return ';%s\n;%s\n\n' % (identity, github)
-    if style == 'hpgl':
-        return 'CO "%s";\nCO "%s";\n' % (identity, github)
-    return '%s%s%s\n%s%s%s\n\n' % (comment_start, identity, comment_stop, comment_start, github, comment_stop)
 
 
 

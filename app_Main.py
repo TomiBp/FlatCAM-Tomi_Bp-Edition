@@ -8,6 +8,8 @@
 # ###########################################################
 
 import urllib.request
+
+# FLATCAM_DELETE_DUPLICATE_COORDINATE_LABEL_UPDATES_V11
 import urllib.parse
 import urllib.error
 
@@ -47,6 +49,7 @@ import socket
 from appCommon.Common import LoudDict
 from appCommon.Common import color_variant
 from appCommon.Common import ExclusionAreas
+from appCommon.build_info import BUILD_VERSION, BUILD_DATE, build_identity_header
 
 from Bookmark import BookmarkManager
 from appDatabase import ToolsDB2
@@ -165,8 +168,8 @@ class App(QtCore.QObject):
     # ################################### Version and VERSION DATE ##################################################
     # ###############################################################################################################
     # version = "Unstable Version"
-    version = 8.994
-    version_date = "2020/11/7"
+    version = float(BUILD_VERSION)
+    version_date = BUILD_DATE
     beta = True
 
     engine = '3D'
@@ -4877,6 +4880,31 @@ class App(QtCore.QObject):
 
         self.defaults[history_key] = updated_history
         self.preferencesUiManager.save_defaults(silent=True)
+        # Match the mouse-based Set Origin redraw path, but without a mouse event.
+        # The shared on_set_zero_click() still offsets every project object and
+        # updates bounds/exports; this callback makes the resulting geometry visible.
+        def coordinates_origin_replot():
+            def plot_worker():
+                with self.proc_container.new('%s...' % _("Plotting")):
+                    for obj in self.collection.get_list():
+                        obj.plot()
+                    self.plotcanvas.fit_view()
+
+                # Remove this one-shot callback so later redraws do not stack it.
+                try:
+                    self.replot_signal[list].disconnect(coordinates_origin_replot)
+                except (TypeError, RuntimeError):
+                    pass
+
+            self.worker_task.emit({'fcn': plot_worker, 'params': []})
+
+        # Follow the same callback-registration pattern as mouse-based Set Origin.
+        try:
+            self.replot_signal.disconnect()
+        except TypeError:
+            pass
+        self.replot_signal[list].connect(coordinates_origin_replot)
+
         self.on_set_zero_click(event=None, location=(-x_value, -y_value), use_thread=True)
 
     def on_set_origin(self):
@@ -5161,11 +5189,6 @@ class App(QtCore.QObject):
         # Set the relative position label
         dx = location[0] - float(self.rel_point1[0])
         dy = location[1] - float(self.rel_point1[1])
-        self.ui.position_label.setText("&nbsp;<b>X</b>: %.4f&nbsp;&nbsp;   "
-                                       "<b>Y</b>: %.4f&nbsp;" % (location[0], location[1]))
-        # Set the position label
-        self.ui.rel_position_label.setText("<b>Dx</b>: %.4f&nbsp;&nbsp;  <b>Dy</b>: "
-                                           "%.4f&nbsp;&nbsp;&nbsp;&nbsp;" % (dx, dy))
 
         units = self.defaults["units"].lower()
         self.plotcanvas.text_hud.text = \
@@ -5316,10 +5339,6 @@ class App(QtCore.QObject):
         self.dx = location[0] - float(self.rel_point1[0])
         self.dy = location[1] - float(self.rel_point1[1])
         # Set the position label
-        self.ui.position_label.setText("&nbsp;<b>X</b>: %.4f&nbsp;&nbsp;   "
-                                       "<b>Y</b>: %.4f&nbsp;" % (location[0], location[1]))
-        self.ui.rel_position_label.setText("<b>Dx</b>: %.4f&nbsp;&nbsp;  <b>Dy</b>: "
-                                           "%.4f&nbsp;&nbsp;&nbsp;&nbsp;" % (self.dx, self.dy))
 
         units = self.defaults["units"].lower()
         self.plotcanvas.text_hud.text = \
@@ -6601,10 +6620,6 @@ class App(QtCore.QObject):
                 self.dx = pos[0] - float(self.rel_point1[0])
                 self.dy = pos[1] - float(self.rel_point1[1])
 
-                self.ui.position_label.setText("&nbsp;<b>X</b>: %.4f&nbsp;&nbsp;   "
-                                               "<b>Y</b>: %.4f&nbsp;" % (pos[0], pos[1]))
-                self.ui.rel_position_label.setText("<b>Dx</b>: %.4f&nbsp;&nbsp;  <b>Dy</b>: "
-                                                   "%.4f&nbsp;&nbsp;&nbsp;&nbsp;" % (self.dx, self.dy))
 
                 units = self.defaults["units"].lower()
                 self.plotcanvas.text_hud.text = \
@@ -7802,6 +7817,15 @@ class App(QtCore.QObject):
         # So it can receive key presses
         self.plotcanvas.native.setFocus()
 
+        # FLATCAM_PERMANENT_COORDINATE_TOOLBAR_REMOVAL_V12
+        # The canvas HUD is the sole coordinate display. The obsolete
+        # infobar coordinate toolbars are intentionally not attached.
+        try:
+            if not getattr(self.plotcanvas, 'hud_enabled', False):
+                self.plotcanvas.on_toggle_hud(state=True, silent=True)
+        except Exception as _fc_hud_error:
+            self.log.error('Could not enable the canvas coordinate HUD: %s' % str(_fc_hud_error))
+
         if self.is_legacy is False:
             pan_button = 2 if self.defaults["global_pan_button"] == '2' else 3
             # Set the mouse button for panning
@@ -8723,7 +8747,9 @@ class MenuFileHandlers(QtCore.QObject):
             self.inform.emit('[WARNING_NOTCL] %s' % _("Cancelled."))
             return
         else:
-            self.save_source_file(name, filename)
+            save_result = self.save_source_file(name, filename)
+            if save_result == 'fail':
+                return
             if self.defaults["global_open_style"] is False:
                 self.app.file_opened.emit("Gerber", filename)
             self.app.file_saved.emit("Gerber", filename)
@@ -9816,8 +9842,7 @@ class MenuFileHandlers(QtCore.QObject):
                 time_str = "{:%A, %d %B %Y at %H:%M}".format(datetime.now())
 
                 header = 'M48\n'
-                header += ';EXCELLON GENERATED BY FLATCAM v%s - www.flatcam.org - Version Date: %s\n' % \
-                          (str(self.app.version), str(self.app.version_date))
+                header += build_identity_header(style='semicolon')
 
                 header += ';Filename: %s' % str(obj_name) + '\n'
                 header += ';Created on : %s' % time_str + '\n'
@@ -9961,9 +9986,7 @@ class MenuFileHandlers(QtCore.QObject):
                 time_str = "{:%A, %d %B %Y at %H:%M}".format(datetime.now())
 
                 header = 'G04*\n'
-                header += 'G04 RS-274X GERBER GENERATED BY FLATCAM v%s - www.flatcam.org - Version Date: %s*\n' % \
-                          (str(self.app.version), str(self.app.version_date))
-
+                header += build_identity_header(style='gerber')
                 header += 'G04 Filename: %s*' % str(obj_name) + '\n'
                 header += 'G04 Created on : %s*' % time_str + '\n'
                 header += '%%FS%sAX%s%sY%s%s*%%\n' % (gzeros, gwhole, gfract, gwhole, gfract)
@@ -10837,24 +10860,67 @@ class MenuFileHandlers(QtCore.QObject):
 
         obj = self.app.collection.get_by_name(obj_name)
 
-        file_string = StringIO(obj.source_file)
-        time_string = "{:%A, %d %B %Y at %H:%M}".format(datetime.now())
+        # Tomi Bp Edition: validate source_file before constructing StringIO().
+        source_data = getattr(obj, 'source_file', None)
 
-        if file_string.getvalue() == '':
+        if isinstance(source_data, (list, tuple)):
+            if not all(isinstance(item, str) for item in source_data):
+                self.inform.emit('[ERROR_NOTCL] %s' %
+                                 _("Save cancelled: source file contains invalid data."))
+                return 'fail'
+            source_data = ''.join(source_data)
+        elif source_data is None or not isinstance(source_data, str):
+            self.inform.emit('[ERROR_NOTCL] %s' %
+                             _("Save cancelled: source file is empty or invalid."))
+            return 'fail'
+
+        if not source_data.strip():
             self.inform.emit('[ERROR_NOTCL] %s' %
                              _("Save cancelled because source file is empty. Try to export the file."))
             return 'fail'
 
-        try:
-            with open(filename, 'w') as file:
-                file.writelines('G04*\n')
-                file.writelines('G04 %s (RE)GENERATED BY FLATCAM v%s - www.flatcam.org - Version Date: %s*\n' %
-                                (obj.kind.upper(), str(self.app.version), str(self.app.version_date)))
-                file.writelines('G04 Filename: %s*\n' % str(obj_name))
-                file.writelines('G04 Created on : %s*\n' % time_string)
+        file_string = StringIO(source_data)
+        time_string = "{:%A, %d %B %Y at %H:%M}".format(datetime.now())
 
-                for line in file_string:
-                    file.writelines(line)
+        try:
+            source_lines = file_string.getvalue().splitlines(True)
+            cleaned_lines = []
+            in_leading_header = True
+            for source_line in source_lines:
+                stripped = source_line.strip()
+                upper_line = stripped.upper()
+                old_fc_metadata = (upper_line.startswith(('G04', ';')) and
+                                   ('FLATCAM' in upper_line or 'RE)GENERATED' in upper_line or
+                                    'FILENAME:' in upper_line or 'CREATED ON' in upper_line))
+                if in_leading_header and old_fc_metadata:
+                    continue
+                if in_leading_header and upper_line == 'G04*':
+                    continue
+                if stripped and upper_line != 'M48' and not upper_line.startswith(';'):
+                    in_leading_header = False
+                cleaned_lines.append(source_line)
+
+            created_header = "{:%A, %d %B %Y at %H:%M}".format(datetime.now())
+            source_text = ''.join(cleaned_lines)
+            is_excellon_source = bool(re.search(r'(?im)^\s*M48\s*$', source_text))
+
+            with open(filename, 'w') as file:
+                if is_excellon_source:
+                    file.write('M48\n')
+                    file.write(build_identity_header(style='semicolon'))
+                    file.write(';Filename: %s\n' % str(obj_name))
+                    file.write(';Created on: %s\n' % created_header)
+                    skipped_m48 = False
+                    for source_line in cleaned_lines:
+                        if not skipped_m48 and re.match(r'^\s*M48\s*$', source_line, re.I):
+                            skipped_m48 = True
+                            continue
+                        file.write(source_line)
+                else:
+                    file.write('G04*\n')
+                    file.write(build_identity_header(style='gerber'))
+                    file.write('G04 Created on: %s*\n' % created_header)
+                    file.writelines(cleaned_lines)
         except PermissionError:
             self.inform.emit('[WARNING] %s' %
                              _("Permission denied, saving not possible.\n"

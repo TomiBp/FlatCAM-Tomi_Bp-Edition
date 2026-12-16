@@ -167,7 +167,9 @@ class PlotCanvas(QtCore.QObject, VisPyCanvas):
         height = fsize * 11     # 90. Constant 11 is something that works
         width = height * 2      # width is double the height = it is something that works
         center_x = (width / 2) + 5
-        center_y = (height / 2) + 5
+        # # FLATCAM_3D_HUD_VERTICAL_POSITION_FIX_V10
+        # VisPy 3D HUD: move the existing text and background 25 px down.
+        center_y = (height / 2) + 30
 
         # text
         self.text_hud = Text('', color=self.text_hud_color, pos=(10, center_y), method='gpu', anchor_x='left',

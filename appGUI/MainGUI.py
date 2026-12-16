@@ -944,11 +944,15 @@ class MainGUI(QtWidgets.QMainWindow):
         self.addToolBar(self.grb_edit_toolbar)
 
         # ### INFOBAR TOOLBARS ###################################################
-        self.delta_coords_toolbar = QtWidgets.QToolBar(_('Delta Coordinates Toolbar'))
+        # # FLATCAM_PERMANENT_COORDINATE_TOOLBAR_REMOVAL_V12
+        # Retain compatibility objects, but do not expose obsolete coordinate toolbars.
+        self.delta_coords_toolbar = QtWidgets.QToolBar(_('Delta Coordinates Toolbar'), self)
         self.delta_coords_toolbar.setObjectName('Delta_Coords_TB')
+        self.delta_coords_toolbar.hide()
 
-        self.coords_toolbar = QtWidgets.QToolBar(_('Coordinates Toolbar'))
+        self.coords_toolbar = QtWidgets.QToolBar(_('Coordinates Toolbar'), self)
         self.coords_toolbar.setObjectName('Coords_TB')
+        self.coords_toolbar.hide()
 
         self.grid_toolbar = QtWidgets.QToolBar(_('Grid Toolbar'))
         self.grid_toolbar.setObjectName('Snap_TB')
@@ -1293,20 +1297,19 @@ class MainGUI(QtWidgets.QMainWindow):
         # #######################################################################
         # ####################### Delta Coordinates TOOLBAR #####################
         # #######################################################################
-        self.rel_position_label = FCLabel(
-            "<b>Dx</b>: 0.0000&nbsp;&nbsp;   <b>Dy</b>: 0.0000&nbsp;&nbsp;&nbsp;&nbsp;")
+        # Legacy relative-coordinate label retained only for API compatibility.
+        self.rel_position_label = FCLabel("")
         self.rel_position_label.setMinimumWidth(110)
         self.rel_position_label.setToolTip(_("Relative measurement.\nReference is last click position"))
-        self.delta_coords_toolbar.addWidget(self.rel_position_label)
 
         # #######################################################################
         # ####################### Coordinates TOOLBAR ###########################
         # #######################################################################
-        self.position_label = FCLabel("&nbsp;<b>X</b>: 0.0000&nbsp;&nbsp;   <b>Y</b>: 0.0000&nbsp;")
+        # Legacy absolute-coordinate label retained only for API compatibility.
+        self.position_label = FCLabel("")
         self.position_label.setMinimumWidth(110)
         self.position_label.setToolTip(_("Absolute measurement.\n"
                                          "Reference is (X=0, Y= 0) position"))
-        self.coords_toolbar.addWidget(self.position_label)
 
         # #######################################################################
         # ####################### TCL Shell DOCK ################################
@@ -1714,11 +1717,7 @@ class MainGUI(QtWidgets.QMainWindow):
         self.fcinfo = FlatCAMInfoBar(app=self.app)
         self.infobar.addWidget(self.fcinfo, stretch=1)
 
-        self.infobar.addWidget(self.delta_coords_toolbar)
-        self.delta_coords_toolbar.setVisible(self.app.defaults["global_delta_coordsbar_show"])
-
-        self.infobar.addWidget(self.coords_toolbar)
-        self.coords_toolbar.setVisible(self.app.defaults["global_coordsbar_show"])
+        # # FLATCAM_PERMANENT_COORDINATE_TOOLBAR_REMOVAL_V12 - obsolete coordinate toolbars are not added to the infobar.
 
         self.grid_toolbar.setMaximumHeight(24)
         self.infobar.addWidget(self.grid_toolbar)

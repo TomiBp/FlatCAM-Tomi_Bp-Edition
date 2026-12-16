@@ -414,6 +414,11 @@ class PlotCanvasLegacy(QtCore.QObject):
                 fsize = 20
 
             self.hud_holder = AnchoredText(self._text, prop=dict(size=fsize), frameon=True, loc='upper left')
+            # # FLATCAM_ORIGINAL_HUD_POSITION_FIX_V8
+            # Keep the original HUD; anchor it slightly below the plot top edge.
+            # # FLATCAM_ORIGINAL_HUD_POSITION_FIX_V9
+            # Move the existing original HUD clearly down from the clipped top edge.
+            self.hud_holder.set_bbox_to_anchor((0, 0.82), transform=self.p.axes.transAxes)
             self.hud_holder.patch.set_boxstyle("round,pad=0.,rounding_size=0.2")
 
             fc_color = self.p.rect_hud_color[:-2]

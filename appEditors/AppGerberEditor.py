@@ -241,9 +241,15 @@ class PadEditorGrb(ShapeToolEditorGrb):
         except KeyError:
             pass
 
-        geo = self.utility_geometry(data=(self.draw_app.snap_x, self.draw_app.snap_y))
-        if isinstance(geo, DrawToolShape) and geo.geo is not None:
-            self.draw_app.draw_utility_geometry(geo_shape=geo)
+        # At tool activation the mouse may not have entered the canvas yet.
+        # In that case snap_x/snap_y are None; the first mouse-move event will
+        # create the preview through update_utility_geometry().
+        initial_x = self.draw_app.snap_x
+        initial_y = self.draw_app.snap_y
+        if initial_x is not None and initial_y is not None:
+            geo = self.utility_geometry(data=(initial_x, initial_y))
+            if isinstance(geo, DrawToolShape) and geo.geo is not None:
+                self.draw_app.draw_utility_geometry(geo_shape=geo)
 
         self.draw_app.app.inform.emit(_("Click to place ..."))
 
@@ -286,12 +292,15 @@ class PadEditorGrb(ShapeToolEditorGrb):
         except KeyError:
             pass
 
-        if point[0] is None and point[1] is None:
-            point_x = self.draw_app.x
-            point_y = self.draw_app.y
-        else:
-            point_x = point[0]
-            point_y = point[1]
+        # Do not pass incomplete coordinates to Shapely. This can happen
+        # before the first canvas mouse-move event, or when the cursor is
+        # outside the plot area. No preview is drawn until both are valid.
+        if point is None or len(point) < 2:
+            return None
+
+        point_x, point_y = point[0], point[1]
+        if point_x is None or point_y is None:
+            return None
 
         ap_type = self.draw_app.storage_dict[self.draw_app.last_aperture_selected]['type']
         if ap_type == 'C':

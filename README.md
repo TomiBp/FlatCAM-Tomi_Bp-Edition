@@ -97,6 +97,14 @@ Az importált G-code-hoz tartozó szerszámátmérő a CNC Job felületén szerk
 - A G-code koordinátái és előtolási (F) értékei változatlanok maradnak.
 - A módosítás a programban betöltött G-code-on történik; a fájl csak mentéskor vagy exportáláskor íródik át.
 
+### 10. 3D Plot Area – koordinátakijelzés pozicionálásának javítása
+
+- Javítva az eredeti Dx/Dy és X/Y koordinátakijelzés hibás függőleges pozicionálása a 3D-s rajzfelületen.
+- A korábban részben a Plot Area felső széléből kilógó koordinátaértékek lejjebb kerültek, így a teljes kijelzés jól láthatóvá és olvashatóvá vált.
+- Az eredeti VisPy HUD-megjelenítés és annak formázása megmaradt.
+- A koordinátakijelzés és a hozzá tartozó háttér együtt mozdul.
+- A koordinátaszámítás és az egérmozgás követése változatlan maradt.
+
 ## Telepítés röviden
 
 A repository Python-forráskódot tartalmaz, nem önálló telepítőt. A függőségek telepítése után a program a forráskönyvtárból indítható.
@@ -220,6 +228,14 @@ The tool diameter associated with imported G-code can now be edited from the CNC
 - When the value is changed repeatedly, the active diameter information is updated instead of creating duplicate active `TOOL DIAMETER` lines.
 - G-code coordinates and feed-rate (`F`) values remain unchanged.
 - Changes are applied to the G-code loaded in the program; the source file is modified only when it is saved or exported.
+
+### 10. 3D Plot Area – coordinate display positioning correction
+
+- Fixed the incorrect vertical positioning of the original Dx/Dy and X/Y coordinate display in the 3D drawing area.
+- The coordinate values, which previously extended partially beyond the upper edge of the Plot Area, have been moved down to ensure the entire display remains visible and readable.
+- The original VisPy HUD rendering and formatting are preserved.
+- The coordinate display and its background move together.
+- Coordinate calculations and mouse-movement tracking remain unchanged.
 
 ## Quick installation
 
