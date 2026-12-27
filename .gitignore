@@ -38,3 +38,12 @@ tests/tmp/
 *.gcode
 *.nc
 *.tap
+
+# Local repair scripts, timestamped backups and private preparation files
+javító_scriptek_a_download-ba/
+*.bak*
+*.original
+*.backup*
+*.before_*
+*.orig
+*.rej

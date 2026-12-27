@@ -30,9 +30,6 @@ class FlatCAMDefaults:
         "global_serial": 0,
         "global_stats": dict(),
         "global_tabs_detachable": True,
-
-        "global_coordsbar_show": True,
-        "global_delta_coordsbar_show": False,
         "global_statusbar_show": True,
 
         "global_jump_ref": 'abs',

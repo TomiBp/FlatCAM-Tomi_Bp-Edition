@@ -1331,7 +1331,7 @@ class NonCopperClear(AppTool, Gerber):
         
         
         self.ncc_tools.update({
-            int(self.tooluid): {
+            tooluid: {
                 'tooldia':          truncated_tooldia,
                 'offset':           'Path',
                 'offset_value':     0.0,

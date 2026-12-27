@@ -563,9 +563,17 @@ class ExcellonObjectUI(ObjectUI):
         self.eagle_scale_row.setSpacing(0)
         self.eagle_scale_row.addWidget(self.eagle_scale_cb)
         self.eagle_scale_icon_label = QtWidgets.QLabel()
-        self.eagle_scale_icon_label.setPixmap(
-            QtGui.QPixmap(os.path.join(self.app.resource_location, 'eagle_monochrome32.png'))
+        # Prefer the active theme's icon; fall back to the standard resource copy
+        # when the dark theme does not provide a dedicated EAGLE icon.
+        eagle_icon_path = os.path.join(
+            self.app.resource_location, 'eagle_monochrome32.png'
         )
+        if not os.path.isfile(eagle_icon_path):
+            project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            eagle_icon_path = os.path.join(
+                project_root, 'assets', 'resources', 'eagle_monochrome32.png'
+            )
+        self.eagle_scale_icon_label.setPixmap(QtGui.QPixmap(eagle_icon_path))
         self.eagle_scale_icon_label.setFixedSize(20, 20)
         self.eagle_scale_icon_label.setScaledContents(True)
         self.eagle_scale_row.addWidget(self.eagle_scale_icon_label)

@@ -943,17 +943,6 @@ class MainGUI(QtWidgets.QMainWindow):
         self.grb_edit_toolbar.setObjectName('GrbEditor_TB')
         self.addToolBar(self.grb_edit_toolbar)
 
-        # ### INFOBAR TOOLBARS ###################################################
-        # # FLATCAM_PERMANENT_COORDINATE_TOOLBAR_REMOVAL_V12
-        # Retain compatibility objects, but do not expose obsolete coordinate toolbars.
-        self.delta_coords_toolbar = QtWidgets.QToolBar(_('Delta Coordinates Toolbar'), self)
-        self.delta_coords_toolbar.setObjectName('Delta_Coords_TB')
-        self.delta_coords_toolbar.hide()
-
-        self.coords_toolbar = QtWidgets.QToolBar(_('Coordinates Toolbar'), self)
-        self.coords_toolbar.setObjectName('Coords_TB')
-        self.coords_toolbar.hide()
-
         self.grid_toolbar = QtWidgets.QToolBar(_('Grid Toolbar'))
         self.grid_toolbar.setObjectName('Snap_TB')
         self.grid_toolbar.setStyleSheet(
@@ -2014,22 +2003,6 @@ class MainGUI(QtWidgets.QMainWindow):
         self.app.defaults["global_tabs_detachable"] = checked
 
     def build_infobar_context_menu(self):
-        delta_coords_action_name = str(_("Delta Coordinates Toolbar"))
-        delta_coords_action = QtWidgets.QAction(self)
-        delta_coords_action.setCheckable(True)
-        delta_coords_action.setText(delta_coords_action_name)
-        delta_coords_action.setChecked(self.app.defaults["global_delta_coordsbar_show"])
-        self.infobar.addAction(delta_coords_action)
-        delta_coords_action.triggered.connect(self.toggle_delta_coords)
-
-        coords_action_name = str(_("Coordinates Toolbar"))
-        coords_action = QtWidgets.QAction(self)
-        coords_action.setCheckable(True)
-        coords_action.setText(coords_action_name)
-        coords_action.setChecked(self.app.defaults["global_coordsbar_show"])
-        self.infobar.addAction(coords_action)
-        coords_action.triggered.connect(self.toggle_coords)
-
         grid_action_name = str(_("Grid Toolbar"))
         grid_action = QtWidgets.QAction(self)
         grid_action.setCheckable(True)
@@ -2045,14 +2018,6 @@ class MainGUI(QtWidgets.QMainWindow):
         status_action.setChecked(self.app.defaults["global_statusbar_show"])
         self.infobar.addAction(status_action)
         status_action.triggered.connect(self.toggle_statusbar)
-
-    def toggle_coords(self, checked):
-        self.app.defaults["global_coordsbar_show"] = checked
-        self.coords_toolbar.setVisible(checked)
-
-    def toggle_delta_coords(self, checked):
-        self.app.defaults["global_delta_coordsbar_show"] = checked
-        self.delta_coords_toolbar.setVisible(checked)
 
     def toggle_gridbar(self, checked):
         self.app.defaults["global_gridbar_show"] = checked
@@ -3921,9 +3886,6 @@ class MainGUI(QtWidgets.QMainWindow):
             # hide all Toolbars
             for tb in self.findChildren(QtWidgets.QToolBar):
                 tb.setVisible(False)
-
-            self.coords_toolbar.setVisible(self.app.defaults["global_coordsbar_show"])
-            self.delta_coords_toolbar.setVisible(self.app.defaults["global_delta_coordsbar_show"])
             self.grid_toolbar.setVisible(self.app.defaults["global_gridbar_show"])
             self.status_toolbar.setVisible(self.app.defaults["global_statusbar_show"])
 

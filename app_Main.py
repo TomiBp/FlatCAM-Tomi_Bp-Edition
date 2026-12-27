@@ -3480,9 +3480,6 @@ class App(QtCore.QObject):
         # self.ui.rel_position_label.setText("")
 
         # hide coordinates toolbars in the infobar while in DB
-        self.ui.coords_toolbar.hide()
-        self.ui.delta_coords_toolbar.hide()
-
         # Switch plot_area to preferences page
         self.ui.plot_tab_area.setCurrentWidget(self.book_dialog_tab)
 
@@ -5864,9 +5861,6 @@ class App(QtCore.QObject):
         # self.ui.position_label.setText("")
         # self.ui.rel_position_label.setText("")
         # hide coordinates toolbars in the infobar while in DB
-        self.ui.coords_toolbar.hide()
-        self.ui.delta_coords_toolbar.hide()
-
         # Switch plot_area to preferences page
         self.ui.plot_tab_area.setCurrentWidget(self.ui.preferences_tab)
         # self.ui.show()
@@ -5998,9 +5992,6 @@ class App(QtCore.QObject):
         # self.ui.rel_position_label.setText("")
 
         # hide coordinates toolbars in the infobar while in DB
-        self.ui.coords_toolbar.hide()
-        self.ui.delta_coords_toolbar.hide()
-
         # Switch plot_area to preferences page
         self.ui.plot_tab_area.setCurrentWidget(self.tools_db_tab)
 
@@ -6103,9 +6094,6 @@ class App(QtCore.QObject):
             pass
 
         # restore the coords toolbars
-        self.ui.toggle_coords(checked=self.defaults["global_coordsbar_show"])
-        self.ui.toggle_delta_coords(checked=self.defaults["global_delta_coordsbar_show"])
-
     def on_flipy(self):
         """
         Executed when the menu entry in Options -> Flip on Y axis is clicked.
@@ -6472,9 +6460,6 @@ class App(QtCore.QObject):
         # self.ui.position_label.setText("")
         # self.ui.rel_position_label.setText("")
         # hide coordinates toolbars in the infobar while in DB
-        self.ui.coords_toolbar.hide()
-        self.ui.delta_coords_toolbar.hide()
-
         # Switch plot_area to preferences page
         self.ui.plot_tab_area.setCurrentWidget(self.ui.shortcuts_tab)
         # self.ui.show()
@@ -7245,9 +7230,6 @@ class App(QtCore.QObject):
         # self.ui.position_label.setText("")
         # self.ui.rel_position_label.setText("")
         # hide coordinates toolbars in the infobar while in DB
-        self.ui.coords_toolbar.hide()
-        self.ui.delta_coords_toolbar.hide()
-
         self.toggle_codeeditor = True
         self.text_editor_tab.code_editor.completer_enable = False
         self.text_editor_tab.buttonRun.hide()
@@ -7296,9 +7278,6 @@ class App(QtCore.QObject):
         # self.ui.position_label.setText("")
         # self.ui.rel_position_label.setText("")
         # hide coordinates toolbars in the infobar while in DB
-        self.ui.coords_toolbar.hide()
-        self.ui.delta_coords_toolbar.hide()
-
         self.source_editor_tab.code_editor.completer_enable = False
         self.source_editor_tab.buttonRun.hide()
 
@@ -7816,15 +7795,6 @@ class App(QtCore.QObject):
 
         # So it can receive key presses
         self.plotcanvas.native.setFocus()
-
-        # FLATCAM_PERMANENT_COORDINATE_TOOLBAR_REMOVAL_V12
-        # The canvas HUD is the sole coordinate display. The obsolete
-        # infobar coordinate toolbars are intentionally not attached.
-        try:
-            if not getattr(self.plotcanvas, 'hud_enabled', False):
-                self.plotcanvas.on_toggle_hud(state=True, silent=True)
-        except Exception as _fc_hud_error:
-            self.log.error('Could not enable the canvas coordinate HUD: %s' % str(_fc_hud_error))
 
         if self.is_legacy is False:
             pan_button = 2 if self.defaults["global_pan_button"] == '2' else 3
@@ -9226,9 +9196,6 @@ class MenuFileHandlers(QtCore.QObject):
             self.inform.emit('[success] %s' % _("New TCL script file created in Code Editor."))
 
         # hide coordinates toolbars in the infobar while in DB
-        self.app.ui.coords_toolbar.hide()
-        self.app.ui.delta_coords_toolbar.hide()
-
         self.app.app_obj.new_script_object()
 
     def on_fileopenscript(self, name=None, silent=False):

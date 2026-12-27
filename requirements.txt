@@ -26,7 +26,6 @@ ortools==9.12.4544
 packaging==26.2
 pandas==2.0.3
 pillow==10.4.0
-pip==24.3.1
 protobuf==5.29.6
 PyOpenGL==3.1.10
 pyparsing==3.1.4
