@@ -897,8 +897,7 @@ class NonCopperClear(AppTool, Gerber):
             overlap_value = float(
                 tool_data["data"]["tools_ncc_tool_overlap"]
             )
-            profile_key = str(
-                self.app.dec_format(tool_data["tooldia"], self.decimals)
+            profile_key = str(                self.app.dec_format(tool_data["tooldia"], self.decimals)
             )
         except (KeyError, TypeError, ValueError) as e:
             self.app.inform.emit(
@@ -1797,8 +1796,7 @@ class NonCopperClear(AppTool, Gerber):
             self.clear_copper(ncc_obj=self.ncc_obj, sel_obj=self.bound_obj, ncctooldia=self.ncc_dia_list,
                               isotooldia=self.iso_dia_list, outname=self.o_name)
 
-    # called on mouse move
-    def on_mouse_move(self, event):
+    # called on mouse move    def on_mouse_move(self, event):
         shape_type = self.ui.area_shape_radio.get_value()
 
         if self.app.is_legacy is False:
@@ -2378,40 +2376,272 @@ class NonCopperClear(AppTool, Gerber):
         name = outname if outname is not None else self.obj_name + "_ncc"
 
         def add_ncc_board_perimeter(geo_obj, used_tool):
-            """Append the reference object's outside contour to the largest used NCC tool."""
-            if not self.ui.ncc_board_perimeter_cb.get_value() or used_tool is None:
+            # Add rectangular and/or convex-hull board perimeter paths.
+            # The rectangular path is generated first. The convex-hull path is
+            # clipped against the rectangular path's swept cutting area so that
+            # the same segment is not milled twice.
+            use_rectangle = self.ui.ncc_board_rectangle_cb.get_value()
+            use_contour = self.ui.ncc_board_contour_cb.get_value()
+            use_residual = self.ui.ncc_residual_surface_cb.get_value()
+            if not (use_rectangle or use_contour or use_residual) or used_tool is None:
                 return
+
             try:
                 perimeter_source = sel_obj if ncc_select == 2 and sel_obj is not None else ncc_obj
                 if perimeter_source.kind not in ('gerber', 'geometry'):
                     return
-                perimeter_base = unary_union(perimeter_source.solid_geometry).convex_hull
-                if perimeter_base is None or perimeter_base.is_empty:
+
+                source_geometry = unary_union(perimeter_source.solid_geometry)
+                if source_geometry is None or source_geometry.is_empty:
                     return
-                outside_shape = perimeter_base.buffer(
-                    float(used_tool) / 2.0,
-                    resolution=self.circle_steps,
-                    join_style=base.JOIN_STYLE.round
-                )
+
+                tool_radius = float(used_tool) / 2.0
                 perimeter_lines = []
                 invert = 1 if self.app.defaults["tools_ncc_milling_type"] == 'cl' else 0
+                rectangle_sweep = None
 
-                def collect_outer_rings(shape):
-                    if shape is None or shape.is_empty:
-                        return
-                    if isinstance(shape, Polygon):
-                        ring = shape.exterior
-                        if invert:
-                            ring = LinearRing(list(ring.coords)[::-1])
-                        perimeter_lines.append(ring)
-                    elif isinstance(shape, MultiPolygon):
-                        for polygon in shape.geoms:
-                            collect_outer_rings(polygon)
-                    elif hasattr(shape, 'geoms'):
-                        for part in shape.geoms:
-                            collect_outer_rings(part)
+                # 1. Rectangular perimeter: expand the true bounds by the tool radius.
+                if use_rectangle:
+                    minx, miny, maxx, maxy = source_geometry.bounds
+                    rect_coords = [
+                        (minx - tool_radius, miny - tool_radius),
+                        (maxx + tool_radius, miny - tool_radius),
+                        (maxx + tool_radius, maxy + tool_radius),
+                        (minx - tool_radius, maxy + tool_radius),
+                        (minx - tool_radius, miny - tool_radius)
+                    ]
+                    if invert:
+                        rect_coords.reverse()
 
-                collect_outer_rings(outside_shape)
+                    rectangle_ring = LinearRing(rect_coords)
+                    perimeter_lines.append(rectangle_ring)
+
+                    # Area actually swept by the rectangular toolpath.
+                    rectangle_sweep = LineString(rectangle_ring.coords).buffer(
+                        tool_radius,
+                        resolution=self.circle_steps,
+                        cap_style=2,
+                        join_style=2
+                    )
+
+                # 2. Existing NCC contour: convex hull, offset by the same tool radius.
+                if use_contour:
+                    contour_base = source_geometry.convex_hull
+                    if contour_base is not None and not contour_base.is_empty:
+                        outside_shape = contour_base.buffer(
+                            tool_radius,
+                            resolution=self.circle_steps,
+                            join_style=base.JOIN_STYLE.round
+                        )
+
+                        contour_rings = []
+
+                        def collect_outer_rings(shape):
+                            if shape is None or shape.is_empty:
+                                return
+                            if isinstance(shape, Polygon):
+                                contour_rings.append(shape.exterior)
+                            elif isinstance(shape, MultiPolygon):
+                                for polygon in shape.geoms:
+                                    collect_outer_rings(polygon)
+                            elif hasattr(shape, 'geoms'):
+                                for part in shape.geoms:
+                                    collect_outer_rings(part)
+
+                        def collect_line_parts(shape):
+                            if shape is None or shape.is_empty:
+                                return
+                            if isinstance(shape, (LineString, LinearRing)):
+                                coords = list(shape.coords)
+                                if len(coords) >= 2:
+                                    if invert:
+                                        coords.reverse()
+                                    perimeter_lines.append(LineString(coords))
+                            elif hasattr(shape, 'geoms'):
+                                for part in shape.geoms:
+                                    collect_line_parts(part)
+
+                        collect_outer_rings(outside_shape)
+                        # Preserve the configured NCC overlap between the
+                        # rectangular perimeter and the convex-hull contour.
+                        # The previous full rectangle_sweep subtraction removed
+                        # every part of the contour as soon as it entered the
+                        # rectangular cutter footprint (zero overlap).
+                        contour_overlap_percent = 0.0
+                        for overlap_tool_data in tools_storage.values():
+                            if self.app.dec_format(
+                                    overlap_tool_data['tooldia'], self.decimals) == self.app.dec_format(
+                                    used_tool, self.decimals):
+                                contour_overlap_percent = float(
+                                    overlap_tool_data.get('data', {}).get(
+                                        'tools_ncc_overlap', 0.0
+                                    )
+                                )
+                                break
+
+                        contour_overlap_percent = max(
+                            0.0, min(contour_overlap_percent, 100.0)
+                        )
+                        contour_overlap_width = (
+                            float(used_tool) * contour_overlap_percent / 100.0
+                        )
+
+                        for ring in contour_rings:
+                            contour_path = LineString(ring.coords)
+                            if rectangle_sweep is not None and not rectangle_sweep.is_empty:
+                                # Keep the contour path until it has entered the
+                                # rectangular swept area by the configured overlap.
+                                # Eroding the sweep by overlap_width creates the
+                                # inner clipping boundary; the outer overlap strip
+                                # remains part of the convex-hull contour path.
+                                if contour_overlap_width > 0.0:
+                                    rectangle_clip_area = rectangle_sweep.buffer(
+                                        -contour_overlap_width,
+                                        resolution=self.circle_steps
+                                    )
+                                else:
+                                    rectangle_clip_area = rectangle_sweep
+
+                                if not rectangle_clip_area.is_empty:
+                                    contour_path = contour_path.difference(
+                                        rectangle_clip_area
+                                    )
+                            collect_line_parts(contour_path)
+
+                # Clear the residual surface between the bounding rectangle and convex hull.
+                if self.ui.ncc_residual_surface_cb.get_value():
+                    # NCC_RESIDUAL_BOUNDARY_OVERLAP_V9
+                    # Select the actual tool used for residual clearing and read
+                    # the UPPER/main NCC Overlap (%) setting from that tool.
+                    residual_tool_uid = None
+                    residual_tool_entry = None
+                    for uid, data in tools_storage.items():
+                        if self.app.dec_format(data['tooldia'], self.decimals) == self.app.dec_format(
+                                used_tool, self.decimals):
+                            residual_tool_uid = int(uid)
+                            residual_tool_entry = data
+                            break
+
+                    if residual_tool_entry is None:
+                        raise RuntimeError("Residual clearing: largest NCC tool not found.")
+
+                    residual_tool_data = residual_tool_entry['data']
+                    residual_overlap = float(residual_tool_data['tools_ncc_overlap']) / 100.0
+                    residual_overlap = max(0.0, min(residual_overlap, 1.0))
+                    residual_overlap_width = float(used_tool) * residual_overlap
+
+                    # At 40% overlap this is 0.4 * tool diameter.
+                    # Do not move the hull/copper boundary inward; overlap
+                    # with that contour is created by reducing its exclusion.
+                    boundary_overlap = min(residual_overlap_width, tool_radius)
+                    perimeter_exclusion_radius = max(0.0, tool_radius - boundary_overlap)
+                    minx, miny, maxx, maxy = source_geometry.bounds
+                    bounds_area = Polygon([
+                        (minx, miny), (maxx, miny),
+                        (maxx, maxy), (minx, maxy)
+                    ])
+                    # Build the residual band with overlap into BOTH perimeter sweeps.
+                    # Expand the rectangular bounds outward and offset the convex
+                    # hull exclusion outward by the same configured overlap.
+                    # The hull is never eroded inward, so this cannot move the
+                    # residual clearing zone toward the copper features.
+                    hull_geometry = source_geometry.convex_hull
+                    rectangle_overlap = boundary_overlap if use_rectangle else 0.0
+                    expanded_bounds = bounds_area.buffer(
+                        rectangle_overlap,
+                        resolution=self.circle_steps,
+                        join_style=base.JOIN_STYLE.mitre
+                    )
+                    hull_exclusion = hull_geometry.buffer(
+                        boundary_overlap if use_contour else 0.0,
+                        resolution=self.circle_steps,
+                        join_style=base.JOIN_STYLE.round
+                    )
+                    residual_area = expanded_bounds.difference(hull_exclusion).buffer(0)
+
+                    # Subtract areas already swept by NCC toolpaths and perimeter paths.
+                    already_cut = []
+                    for stored_tool in tools_storage.values():
+                        for path in stored_tool.get('solid_geometry', []):
+                            try:
+                                if path is not None and not path.is_empty:
+                                    already_cut.append(path.buffer(
+                                        float(stored_tool['tooldia']) / 2.0,
+                                        resolution=self.circle_steps
+                                    ))
+                            except Exception:
+                                continue
+                    # Keep full swept-area exclusion around existing NCC toolpaths,
+                    # but reduce the exclusion around the rectangular and convex-hull
+                    # perimeter paths by the configured overlap. This leaves the
+                    # requested overlap strip for residual clearing to machine.
+                    if perimeter_exclusion_radius > 0.0:
+                        for path in perimeter_lines:
+                            try:
+                                already_cut.append(path.buffer(
+                                    perimeter_exclusion_radius,
+                                    resolution=self.circle_steps
+                                ))
+                            except Exception:
+                                continue
+                    if already_cut:
+                        residual_area = residual_area.difference(unary_union(already_cut))
+
+                    residual_polygons = []
+                    def collect_residual_polygons(shape):
+                        if shape is None or shape.is_empty:
+                            return
+                        if isinstance(shape, Polygon):
+                            if shape.area > (tool_radius * tool_radius * 0.01):
+                                residual_polygons.append(shape)
+                        elif hasattr(shape, 'geoms'):
+                            for part in shape.geoms:
+                                collect_residual_polygons(part)
+
+                    collect_residual_polygons(residual_area.buffer(0))
+                    if residual_polygons:
+                        selected_uid = None
+                        selected_data = None
+                        for uid, data in tools_storage.items():
+                            if self.app.dec_format(data['tooldia'], self.decimals) == self.app.dec_format(
+                                    used_tool, self.decimals):
+                                selected_uid = int(uid)
+                                selected_data = data
+                                break
+                        if selected_uid is None or selected_data is None:
+                            raise RuntimeError("Residual clearing: largest NCC tool not found.")
+
+                        tool_data = selected_data['data']
+                        residual_paths = []
+                        method = tool_data['tools_ncc_method']
+                        overlap = residual_overlap
+                        connect = tool_data['tools_ncc_connect']
+                        contour = tool_data['tools_ncc_contour']
+                        prog = self.app.defaults["tools_ncc_plotting"] == 'progressive'
+
+                        for residual_polygon in residual_polygons:
+                            if self.app.abort_flag:
+                                raise grace
+                            generated = self.clear_polygon_worker(
+                                pol=residual_polygon, tooldia=float(used_tool),
+                                ncc_method=method, ncc_overlap=overlap,
+                                ncc_connect=connect, ncc_contour=contour,
+                                prog_plot=prog
+                            )
+                            if generated == "fail":
+                                raise RuntimeError("Residual clearing failed for a residual polygon.")
+                            if generated:
+                                residual_paths.extend(generated)
+
+                        if residual_paths:
+                            if not selected_data.get('solid_geometry'):
+                                selected_data['solid_geometry'] = []
+                            selected_data['solid_geometry'].extend(residual_paths)
+                            geo_obj.tools[selected_uid] = dict(selected_data)
+                            self.app.inform.emit('[success] %s' % (
+                                _("Residual surface cleared: %d additional paths.") % len(residual_paths)
+                            ))
+
                 if not perimeter_lines:
                     return
 
@@ -2421,6 +2651,7 @@ class NonCopperClear(AppTool, Gerber):
                             used_tool, self.decimals):
                         perimeter_uid = int(uid)
                         break
+
                 if perimeter_uid is None:
                     self.app.inform.emit('[WARNING_NOTCL] %s' % _(
                         "Board perimeter: could not find the largest used NCC tool."))
@@ -2430,8 +2661,15 @@ class NonCopperClear(AppTool, Gerber):
                     tools_storage[perimeter_uid]['solid_geometry'] = []
                 tools_storage[perimeter_uid]['solid_geometry'].extend(perimeter_lines)
                 geo_obj.tools[perimeter_uid] = dict(tools_storage[perimeter_uid])
-                self.app.inform.emit('[success] %s' % _(
-                    "Board perimeter added to the largest used NCC tool."))
+
+                enabled_modes = []
+                if use_rectangle:
+                    enabled_modes.append(_("rectangular"))
+                if use_contour:
+                    enabled_modes.append(_("NCC contour"))
+                self.app.inform.emit('[success] %s' % (
+                    _("Board perimeter added: %s") % ", ".join(enabled_modes)
+                ))
             except Exception as perimeter_error:
                 log.exception("NCC board perimeter generation failed: %s", str(perimeter_error))
                 self.app.inform.emit('[WARNING_NOTCL] %s %s' % (
@@ -2457,8 +2695,7 @@ class NonCopperClear(AppTool, Gerber):
             if order == 'fwd':
                 sorted_clear_tools.sort(reverse=False)
             elif order == 'rev':
-                sorted_clear_tools.sort(reverse=True)
-            else:
+                sorted_clear_tools.sort(reverse=True)            else:
                 pass
 
             app_obj.poly_not_cleared = False    # flag for polygons not cleared
@@ -2478,6 +2715,12 @@ class NonCopperClear(AppTool, Gerber):
             ncc_margin = self.ui.ncc_margin_entry.get_value()
             bbox = self.apply_margin_to_bounding_box(bbox=bbox_geo, box_kind=bbox_kind,
                                                      ncc_select=ncc_select, ncc_margin=ncc_margin)
+
+            # NCC_MAIN_OVERLAP_MAIN_OVERLAP_V8
+            # Original machinable region plus the actual swept footprint of
+            # all tools already processed in this normal-NCC pass.
+            initial_area = None
+            previous_tools_swept_area = None
 
             # COPPER CLEARING with tools marked for CLEAR#
             for tool in sorted_clear_tools:
@@ -2521,9 +2764,6 @@ class NonCopperClear(AppTool, Gerber):
                                                               ncc_margin=ncc_margin, tools_storage=tools_storage,
                                                               bounding_box=bbox)
 
-                # Keep the original area as a limit for tool-to-tool overlap.
-                initial_area = area
-                first_tool = True
 
                 # for testing purposes ----------------------------------
 
@@ -2532,12 +2772,35 @@ class NonCopperClear(AppTool, Gerber):
 
 
 
-                # Transform area to MultiPolygon
-                if isinstance(area, Polygon):
-                    area = MultiPolygon([area])
+                # Use the upper/main NCC Overlap (%) between successive tools.
+                # get_tool_empty_area() returns the available empty region; it
+                # does not subtract the previous normal-NCC tools' swept paths.
+                # Therefore subtract our accumulated cutter footprints explicitly,
+                # then expand the remaining region by the main overlap distance.
+                if initial_area is None:
+                    initial_area = area
+
+                area_to_clear = area
+                if previous_tools_swept_area is not None and not previous_tools_swept_area.is_empty:
+                    remaining_area = area.difference(previous_tools_swept_area).buffer(0)
+                    overlap_width = float(tool) * ncc_overlap
+                    expanded_area = remaining_area.buffer(
+                        overlap_width, resolution=self.circle_steps
+                    ).intersection(initial_area).buffer(0)
+
+                    if isinstance(expanded_area, Polygon):
+                        area_to_clear = MultiPolygon([expanded_area])
+                    elif isinstance(expanded_area, MultiPolygon):
+                        area_to_clear = expanded_area
+                    else:
+                        area_to_clear = MultiPolygon([
+                            poly for poly in getattr(expanded_area, "geoms", [])
+                            if isinstance(poly, Polygon) and poly.is_valid and not poly.is_empty
+                        ])
+
 
                 # variables to display the percentage of work done
-                geo_len = len(area.geoms)
+                geo_len = len(area_to_clear.geoms)
 
                 old_disp_number = 0
                 log.warning("Total number of polygons to be cleared. %s" % str(geo_len))
@@ -2545,7 +2808,7 @@ class NonCopperClear(AppTool, Gerber):
                 if area.geoms:
                     if len(area.geoms) > 0:
                         pol_nr = 0
-                        for p in area.geoms:
+                        for p in area_to_clear.geoms:
                             # provide the app with a way to process the GUI events when in a blocking loop
                             if not run_threaded:
                                 QtWidgets.QApplication.processEvents()
@@ -2624,75 +2887,25 @@ class NonCopperClear(AppTool, Gerber):
                         else:
                             log.debug("There are no geometries in the cleared polygon.")
 
-            # Board perimeter: follow the selected NCC reference object's outer hull.
-            # This is the same reference geometry used by the NCC bounding-box logic.
-            if self.ui.ncc_board_perimeter_cb.get_value() and largest_used_ncc_tool is not None:
-                try:
-                    perimeter_source = sel_obj if ncc_select == 2 and sel_obj is not None else ncc_obj
-                    if perimeter_source.kind in ('gerber', 'geometry'):
-                        perimeter_base = unary_union(perimeter_source.solid_geometry).convex_hull
+                # Accumulate the actual cutter-swept footprint for the NEXT tool.
+                # clear_polygon_worker() returns cutter centerlines, so buffer
+                # them by the current cutter radius to model the material removed.
+                if cleared_geo:
+                    current_tool_swept_area = unary_union([
+                        path.buffer(float(tool) / 2.0, resolution=self.circle_steps)
+                        for path in cleared_geo
+                        if path is not None and not path.is_empty
+                    ]).buffer(0)
+
+                    if previous_tools_swept_area is None:
+                        previous_tools_swept_area = current_tool_swept_area
                     else:
-                        perimeter_base = None
+                        previous_tools_swept_area = unary_union([
+                            previous_tools_swept_area,
+                            current_tool_swept_area
+                        ]).buffer(0)
 
-                    if perimeter_base is None or perimeter_base.is_empty:
-                        app_obj.inform.emit(
-                            '[WARNING_NOTCL] %s' % _("Board perimeter: reference object has no usable outline.")
-                        )
-                    else:
-                        tool_radius = float(largest_used_ncc_tool) / 2.0
-                        outside_shape = perimeter_base.buffer(
-                            tool_radius,
-                            resolution=self.circle_steps,
-                            join_style=base.JOIN_STYLE.round
-                        )
-                        perimeter_lines = []
-                        invert = 1 if self.app.defaults["tools_ncc_milling_type"] == 'cl' else 0
-
-                        def collect_outer_rings(shape):
-                            if shape is None or shape.is_empty:
-                                return
-                            if isinstance(shape, Polygon):
-                                ring = shape.exterior
-                                if invert:
-                                    ring = LinearRing(list(ring.coords)[::-1])
-                                perimeter_lines.append(ring)
-                            elif isinstance(shape, MultiPolygon):
-                                for polygon in shape.geoms:
-                                    collect_outer_rings(polygon)
-                            elif hasattr(shape, 'geoms'):
-                                for part in shape.geoms:
-                                    collect_outer_rings(part)
-
-                        collect_outer_rings(outside_shape)
-
-                        if perimeter_lines:
-                            perimeter_uid = None
-                            for uid, data in tools_storage.items():
-                                if self.app.dec_format(data['tooldia'], self.decimals) == self.app.dec_format(
-                                        largest_used_ncc_tool, self.decimals):
-                                    perimeter_uid = int(uid)
-                                    break
-                            if perimeter_uid is not None:
-                                tools_storage[perimeter_uid]['solid_geometry'].extend(perimeter_lines)
-                                geo_obj.tools[perimeter_uid] = dict(tools_storage[perimeter_uid])
-                                app_obj.inform.emit(
-                                    '[success] %s' % _("Board perimeter added to the largest used NCC tool.")
-                                )
-                            else:
-                                app_obj.inform.emit(
-                                    '[WARNING_NOTCL] %s' % _("Could not match the used NCC tool to its tool UID.")
-                                )
-                        else:
-                            app_obj.inform.emit(
-                                '[WARNING_NOTCL] %s' % _("Board perimeter: reference outline has no outer boundary.")
-                            )
-                except Exception as perimeter_error:
-                    log.exception("NCC board perimeter generation failed: %s", str(perimeter_error))
-                    app_obj.inform.emit(
-                        '[WARNING_NOTCL] %s %s' % (
-                            _("Board perimeter generation failed:"), str(perimeter_error)
-                        )
-                    )
+            # Board perimeter is appended once by add_ncc_board_perimeter() below.
 
             # clean the progressive plotted shapes if it was used
             if self.app.defaults["tools_ncc_plotting"] == 'progressive':
@@ -3381,8 +3594,7 @@ class NonCopperClear(AppTool, Gerber):
                 # if milling type is climb then the move is counter-clockwise around features
                 milling_type = self.app.defaults["tools_ncc_milling_type"]
 
-                for tool_iso in isotooldia:
-                    new_geometry = []
+                for tool_iso in isotooldia:                    new_geometry = []
 
                     if milling_type == 'cl':
                         isolated_geo = self.generate_envelope(tool_iso / 2, 1)
@@ -4282,7 +4494,6 @@ class NonCopperClear(AppTool, Gerber):
             self.app.inform.emit('[WARNING_NOTCL] %s' % _("Cancelled. Tool already in Tool Table."))
             self.ui_connect()
             return 'fail'
-
         self.ncc_tools.update({
             tooluid: {
                 'tooldia':          truncated_tooldia,
@@ -4674,7 +4885,7 @@ class NccUI:
             _("Permanently save the current tool-to-tool overlap value "
               "for the selected tool diameter.")
         )
-        self.grid3.addWidget(self.ncc_tool_overlap_save_btn, 22, 0, 1, 2)
+        self.grid3.addWidget(self.ncc_tool_overlap_save_btn, 23, 0, 1, 2)
         
         
         
@@ -4736,13 +4947,27 @@ class NccUI:
         )
         self.grid3.addWidget(self.ncc_contour_cb, 18, 1)
 
-        # Board perimeter: use the largest NCC tool that actually cleared copper.
-        self.ncc_board_perimeter_cb = FCCheckBox('%s' % _("Board perimeter"))
-        self.ncc_board_perimeter_cb.set_value(True)
-        self.ncc_board_perimeter_cb.setToolTip(
-            _("Mill the outside boundary of the current copper geometry with the largest NCC tool actually used.")
+        # Optional board perimeter paths. Both are enabled by default.
+        self.ncc_board_rectangle_cb = FCCheckBox('%s' % _("Rectangular perimeter"))
+        self.ncc_board_rectangle_cb.set_value(True)
+        self.ncc_board_rectangle_cb.setToolTip(
+            _("Add a rectangular perimeter around the reference object's bounding box.")
         )
-        self.grid3.addWidget(self.ncc_board_perimeter_cb, 21, 0, 1, 2)
+        self.grid3.addWidget(self.ncc_board_rectangle_cb, 21, 0)
+
+        self.ncc_board_contour_cb = FCCheckBox('%s' % _("NCC contour perimeter"))
+        self.ncc_board_contour_cb.set_value(True)
+        self.ncc_board_contour_cb.setToolTip(
+            _("Add the existing convex-hull NCC perimeter. Segments already milled by the rectangular path are omitted.")
+        )
+        self.grid3.addWidget(self.ncc_board_contour_cb, 21, 1)
+
+        self.ncc_residual_surface_cb = FCCheckBox('%s' % _("Residual material clearing"))
+        self.ncc_residual_surface_cb.set_value(True)
+        self.ncc_residual_surface_cb.setToolTip(
+            _("Clear all remaining machinable surface inside the rectangular bounds, excluding copper/features and areas already covered by NCC paths.")
+        )
+        self.grid3.addWidget(self.ncc_residual_surface_cb, 22, 0, 1, 2)
 
         # ## NCC Offset choice
         self.ncc_choice_offset_cb = FCCheckBox('%s' % _("Offset"))
@@ -4778,12 +5003,12 @@ class NccUI:
             _("The parameters in the current form will be applied\n"
               "on all the tools from the Tool Table.")
         )
-        self.grid3.addWidget(self.apply_param_to_all, 23, 0, 1, 2)
+        self.grid3.addWidget(self.apply_param_to_all, 24, 0, 1, 2)
 
         separator_line = QtWidgets.QFrame()
         separator_line.setFrameShape(QtWidgets.QFrame.HLine)
         separator_line.setFrameShadow(QtWidgets.QFrame.Sunken)
-        self.grid3.addWidget(separator_line, 24, 0, 1, 2)
+        self.grid3.addWidget(separator_line, 25, 0, 1, 2)
 
         # NCC UI row layout fix 2026-11-04
         # General Parameters
@@ -4791,7 +5016,7 @@ class NccUI:
         self.gen_param_label.setToolTip(
             _("Parameters that are common for all tools.")
         )
-        self.grid3.addWidget(self.gen_param_label, 25, 0, 1, 2)
+        self.grid3.addWidget(self.gen_param_label, 26, 0, 1, 2)
 
         # Rest Machining
         self.ncc_rest_cb = FCCheckBox('%s' % _("Rest"))
@@ -4807,7 +5032,7 @@ class NccUI:
               "If not checked, use the standard algorithm.")
         )
 
-        self.grid3.addWidget(self.ncc_rest_cb, 26, 0, 1, 2)
+        self.grid3.addWidget(self.ncc_rest_cb, 27, 0, 1, 2)
 
         # Rest Margin
         self.rest_nccmarginlabel = FCLabel('%s:' % _('Margin'))
@@ -4819,8 +5044,8 @@ class NccUI:
         self.rest_ncc_margin_entry.set_range(-10000.0000, 10000.0000)
         self.rest_ncc_margin_entry.setObjectName("n_margin")
 
-        self.grid3.addWidget(self.rest_nccmarginlabel, 27, 0)
-        self.grid3.addWidget(self.rest_ncc_margin_entry, 27, 1)
+        self.grid3.addWidget(self.rest_nccmarginlabel, 28, 0)
+        self.grid3.addWidget(self.rest_ncc_margin_entry, 28, 1)
 
         # Rest Connect lines
         self.rest_ncc_connect_cb = FCCheckBox('%s' % _("Connect"))
@@ -4828,7 +5053,7 @@ class NccUI:
             _("Draw lines between resulting\n"
               "segments to minimize tool lifts.")
         )
-        self.grid3.addWidget(self.rest_ncc_connect_cb, 28, 0)
+        self.grid3.addWidget(self.rest_ncc_connect_cb, 29, 0)
 
         # Rest Contour
         self.rest_ncc_contour_cb = FCCheckBox('%s' % _("Contour"))
@@ -4836,7 +5061,7 @@ class NccUI:
             _("Cut around the perimeter of the polygon\n"
               "to trim rough edges.")
         )
-        self.grid3.addWidget(self.rest_ncc_contour_cb, 28, 1)
+        self.grid3.addWidget(self.rest_ncc_contour_cb, 29, 1)
 
         # ## Rest NCC Offset choice
         self.rest_ncc_choice_offset_cb = FCCheckBox('%s' % _("Offset"))
@@ -4845,7 +5070,7 @@ class NccUI:
               "The copper clearing will finish to a distance\n"
               "from the copper features.")
         )
-        self.grid3.addWidget(self.rest_ncc_choice_offset_cb, 29, 0)
+        self.grid3.addWidget(self.rest_ncc_choice_offset_cb, 30, 0)
 
         # ## Rest NCC Offset Entry
         self.rest_ncc_offset_spinner = FCDoubleSpinner(callback=self.confirmation_message)
@@ -4859,7 +5084,7 @@ class NccUI:
         else:
             self.rest_ncc_offset_spinner.setSingleStep(0.01)
 
-        self.grid3.addWidget(self.rest_ncc_offset_spinner, 29, 1)
+        self.grid3.addWidget(self.rest_ncc_offset_spinner, 30, 1)
 
         self.rest_ois_ncc_offset = OptionalInputSection(self.rest_ncc_choice_offset_cb, [self.rest_ncc_offset_spinner])
 
@@ -4877,8 +5102,8 @@ class NccUI:
               "- 'Area Selection' - left mouse click to start selection of the area to be processed.\n"
               "- 'Reference Object' - will process the area specified by another object.")
         )
-        self.grid3.addWidget(self.select_label, 30, 0, )
-        self.grid3.addWidget(self.select_combo, 30, 1)
+        self.grid3.addWidget(self.select_label, 31, 0, )
+        self.grid3.addWidget(self.select_combo, 31, 1)
 
         self.reference_combo_type_label = FCLabel('%s:' % _("Type"))
         self.reference_combo_type_label.setToolTip(
@@ -4888,15 +5113,15 @@ class NccUI:
         self.reference_combo_type = FCComboBox2()
         self.reference_combo_type.addItems([_("Gerber"), _("Excellon"), _("Geometry")])
 
-        self.grid3.addWidget(self.reference_combo_type_label, 32, 0, )
-        self.grid3.addWidget(self.reference_combo_type, 32, 1)
+        self.grid3.addWidget(self.reference_combo_type_label, 33, 0, )
+        self.grid3.addWidget(self.reference_combo_type, 33, 1)
 
         self.reference_combo = FCComboBox()
         self.reference_combo.setModel(self.app.collection)
         self.reference_combo.setRootModelIndex(self.app.collection.index(0, 0, QtCore.QModelIndex()))
         self.reference_combo.is_last = True
 
-        self.grid3.addWidget(self.reference_combo, 34, 0, 1, 2)
+        self.grid3.addWidget(self.reference_combo, 35, 0, 1, 2)
 
         self.reference_combo.hide()
         self.reference_combo_type.hide()
@@ -4911,8 +5136,8 @@ class NccUI:
         self.area_shape_radio = RadioSet([{'label': _("Square"), 'value': 'square'},
                                           {'label': _("Polygon"), 'value': 'polygon'}])
 
-        self.grid3.addWidget(self.area_shape_label, 36, 0)
-        self.grid3.addWidget(self.area_shape_radio, 36, 1)
+        self.grid3.addWidget(self.area_shape_label, 37, 0)
+        self.grid3.addWidget(self.area_shape_radio, 37, 1)
 
         self.area_shape_label.hide()
         self.area_shape_radio.hide()
@@ -4925,12 +5150,12 @@ class NccUI:
         )
         self.valid_cb.setObjectName("n_check")
 
-        self.grid3.addWidget(self.valid_cb, 38, 0, 1, 2)
+        self.grid3.addWidget(self.valid_cb, 39, 0, 1, 2)
 
         separator_line = QtWidgets.QFrame()
         separator_line.setFrameShape(QtWidgets.QFrame.HLine)
         separator_line.setFrameShadow(QtWidgets.QFrame.Sunken)
-        self.grid3.addWidget(separator_line, 40, 0, 1, 2)
+        self.grid3.addWidget(separator_line, 41, 0, 1, 2)
 
         self.generate_ncc_button = FCButton(_('Generate Geometry'))
         self.generate_ncc_button.setIcon(QtGui.QIcon(self.app.resource_location + '/geometry32.png'))
