@@ -897,7 +897,8 @@ class NonCopperClear(AppTool, Gerber):
             overlap_value = float(
                 tool_data["data"]["tools_ncc_tool_overlap"]
             )
-            profile_key = str(                self.app.dec_format(tool_data["tooldia"], self.decimals)
+            profile_key = str(
+                self.app.dec_format(tool_data["tooldia"], self.decimals)
             )
         except (KeyError, TypeError, ValueError) as e:
             self.app.inform.emit(
@@ -1796,7 +1797,8 @@ class NonCopperClear(AppTool, Gerber):
             self.clear_copper(ncc_obj=self.ncc_obj, sel_obj=self.bound_obj, ncctooldia=self.ncc_dia_list,
                               isotooldia=self.iso_dia_list, outname=self.o_name)
 
-    # called on mouse move    def on_mouse_move(self, event):
+    # called on mouse move
+    def on_mouse_move(self, event):
         shape_type = self.ui.area_shape_radio.get_value()
 
         if self.app.is_legacy is False:
@@ -2695,7 +2697,8 @@ class NonCopperClear(AppTool, Gerber):
             if order == 'fwd':
                 sorted_clear_tools.sort(reverse=False)
             elif order == 'rev':
-                sorted_clear_tools.sort(reverse=True)            else:
+                sorted_clear_tools.sort(reverse=True)
+            else:
                 pass
 
             app_obj.poly_not_cleared = False    # flag for polygons not cleared
@@ -3594,7 +3597,8 @@ class NonCopperClear(AppTool, Gerber):
                 # if milling type is climb then the move is counter-clockwise around features
                 milling_type = self.app.defaults["tools_ncc_milling_type"]
 
-                for tool_iso in isotooldia:                    new_geometry = []
+                for tool_iso in isotooldia:
+                    new_geometry = []
 
                     if milling_type == 'cl':
                         isolated_geo = self.generate_envelope(tool_iso / 2, 1)
@@ -4494,6 +4498,7 @@ class NonCopperClear(AppTool, Gerber):
             self.app.inform.emit('[WARNING_NOTCL] %s' % _("Cancelled. Tool already in Tool Table."))
             self.ui_connect()
             return 'fail'
+
         self.ncc_tools.update({
             tooluid: {
                 'tooldia':          truncated_tooldia,
